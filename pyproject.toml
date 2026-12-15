@@ -1,0 +1,4 @@
+[project]
+name = "zawux"
+version = "0.1.0"
+description = "Currency place checks for locale identifiers (python, single file, no dependencies)"
