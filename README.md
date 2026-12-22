@@ -1,101 +1,63 @@
 # zawux
 
-zawux exists because currency place on locale identifiers kept going wrong in our scripts.
-
-Currency place checks for locale identifiers (python, single file, no dependencies)
-
-## Documentation
-
-- [Usage](./USAGE.md)
-- [Design](./DESIGN.md)
-
-## Quick start
-
-```sh
-python -m zawux sample.locale
-```
-
-From code:
-
-```python
-from main import run
-
-code = run(["--json", "sample.locale"])
-raise SystemExit(code)
-```
-
-Returns 0 if nothing was found, 1 if any check failed, 2 if the input could not be read.
+Mailbox archive splitter tool: zawux cuts a giant mbox export into individual messages or yearly files that mail programs can actually open.
 
 ## The problem
 
-What goes wrong in practice: fallback chains decide what a user sees when a translation is missing; and separately, plural rules vary: some languages have six plural forms.
+An account export arrives as one 14 GB file. Your client stalls on import, your editor refuses, and a plain `csplit` on lines starting with `From ` cuts messages in half, because that phrase also appears at the start of ordinary sentences in message bodies.
 
-## Setup
+## How it finds boundaries
+
+A separator is accepted only when the line begins with `From `, follows a blank line and is immediately followed by something that parses as a header field. Quoted `>From` lines are restored to their original form unless you pass `--keep-quoting`.
+
+## Usage
 
 ```sh
-pip install git+https://github.com/tahuq/zawux
+zawux split takeout.mbox -o mail/ --by year
+zawux split takeout.mbox -o eml/ --by message
+zawux stats takeout.mbox
 ```
 
-Zero dependencies; requires Python 3.10 or newer.
-
-## Checks
-
-- Script subtags like zh-Hant matter more than region for Chinese.
-- BCP 47 tags use hyphens while POSIX locales use underscores.
-- Number formatting swaps comma and period between locales.
-- Sorting order depends on locale, not on code point order.
-
-## Command-line options
-
-| Option | Effect |
-|---|---|
-| `--no-output` | only the exit status matters |
-| `--apply` | write fixes to a new file |
-| `--json` | emit a JSON array of findings |
-| `--first N` | check only the first N locales |
-
-## Not supported
-
-No automatic repair of broken locales; they are listed instead.
-
-## Common questions
-
-**CI friendly?**
-Yes; exit status plus optional JSON.
-
-**Does it touch the original locale identifiers?**
-Never. Fixes, if requested, go to a new file.
-
-
-## Reporting issues
-
-Pull requests should add a test that fails before the fix.
-
-## Reference
-
-Fallback chains decide what a user sees when a translation is missing. Plural rules vary: some languages have six plural forms. Script subtags like zh-Hant matter more than region for Chinese. BCP 47 tags use hyphens while POSIX locales use underscores. Number formatting swaps comma and period between locales. Sorting order depends on locale, not on code point order.
-
-## Example run
+The last command gives a quick overview:
 
 ```
-[OK] zawux locale=1 fallback chains decide what a user sees when a translation i
-[FIXABLE] zawux locale=2 plural rules vary: some languages have six plural forms
-[OK] zawux locale=3 script subtags like zh-Hant matter more than region for Chin
-[WARN] zawux locale=4 BCP 47 tags use hyphens while POSIX locales use underscores
-[FIXABLE] zawux locale=5 number formatting swaps comma and period between locales
-[WARN] zawux locale=6 sorting order depends on locale, not on code point order
-[WARN] zawux locale=7 fallback chains decide what a user sees when a translation i
-[WARN] zawux locale=8 plural rules vary: some languages have six plural forms
+messages        81,377
+largest         48 MB  "Re: final video files"
+attachments     9.6 GB of 14.1 GB
+duplicate ids   2,904
+unparsed        3
 ```
 
-## How it is tested
+## Installing
 
-Tests run every check against small inputs and compare the result with a golden file. Regressions get a new golden file.
+```sh
+python -m pip install ./zawux
+```
 
-## Principles
+The package relies on the `email` module from the standard library and reads the input as a stream, so memory use follows the size of the biggest single message.
 
-Unclear input is flagged rather than interpreted. Fails closed; options open it up. Stable ordering of results.
+## Options
 
-## Releases
+- `--dedupe` keeps one copy per Message-ID, preferring the longest.
+- `--strip-attachments 5M` replaces large parts with a note naming the file, type and size.
+- `--save-attachments files/` writes them out, with names sanitised so that a hostile `../../` cannot escape the folder.
+- `--from alice@corp.internal` keeps only matching senders.
+- `--resume` continues an interrupted run from the last complete message.
 
-- No release yet.
+## Names on disk
+
+Per message output is called `000123_subject-words.eml`. The counter keeps order stable and the subject is trimmed to sixty characters of safe text. Messages with no subject are named `untitled`.
+
+## Return codes
+
+0 when every message was written, 1 when some were set aside in `unparsed.mbox`, 2 when the input does not look like mbox at all.
+
+## Things to know
+
+The original file is opened read only. Character sets declared wrongly by the sender are passed through as they are, since guessing would change what you are archiving. Folder or label information survives only if the exporter wrote it into a header. Keep the source file until you have opened a sample of the output in the program you plan to use.
+
+## Checking the result
+
+After a split, run `zawux verify takeout.mbox mail/`. It counts messages on both sides and compares a digest of each body, so you learn about anything lost before deleting the export. Messages removed by `--dedupe` are accounted for separately and listed with the identifier that caused them to be treated as copies, in case two different mails share one by mistake.
+
+Very large exports are best processed on a local disk. Writing eighty thousand small files to a network share can take longer than parsing the whole archive, and `--by year` avoids that cost entirely.
